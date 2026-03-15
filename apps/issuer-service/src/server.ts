@@ -4,7 +4,8 @@ import {
   createIssuerKeypair,
   credentialMessage,
   signCredentialMessage,
-  pubkeyToHex,
+  signatureToHex,
+  pubkeyToHexAsync,
 } from "./issuer";
 
 const app = express();
@@ -47,16 +48,16 @@ app.post("/issue", async (req, res) => {
     const msg = await credentialMessage(pkXBig, pkYBig, revHandleBig, Number(age));
     const { privateKey, publicKey } = await ensureIssuer();
     const sig = await signCredentialMessage(privateKey, msg);
-    const pubHex = pubkeyToHex(publicKey);
+    const [sigHex, pubHex] = await Promise.all([signatureToHex(sig), pubkeyToHexAsync(publicKey)]);
     res.json({
       credential: {
         pkX: "0x" + pkXBig.toString(16),
         pkY: "0x" + pkYBig.toString(16),
         revocationHandle: "0x" + revHandleBig.toString(16),
         age: Number(age),
-        sigR8x: "0x" + sig.R8[0].toString(16),
-        sigR8y: "0x" + sig.R8[1].toString(16),
-        sigS: "0x" + sig.S.toString(16),
+        sigR8x: sigHex.sigR8x,
+        sigR8y: sigHex.sigR8y,
+        sigS: sigHex.sigS,
         issuerId: "demo-issuer",
       },
       issuerPublicKey: {
@@ -74,7 +75,7 @@ app.post("/issue", async (req, res) => {
 /** GET /issuer: return current issuer public key */
 app.get("/issuer", async (_req, res) => {
   const { publicKey } = await ensureIssuer();
-  res.json(pubkeyToHex(publicKey));
+  res.json(await pubkeyToHexAsync(publicKey));
 });
 
 /** GET /revoked: return list of revoked handles (empty for demo) */

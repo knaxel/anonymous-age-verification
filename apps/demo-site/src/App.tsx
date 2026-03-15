@@ -69,9 +69,9 @@ export default function App() {
 
   return (
     <div style={{ maxWidth: 560, margin: "40px auto", padding: 24, fontFamily: "sans-serif" }}>
-      <h1>Age Verification Demo</h1>
+      <h1>Bad Discord</h1>
       <p style={{ color: "#666" }}>
-        This site requires you to prove you are 18+ using an anonymous credential. Your identity is never revealed.
+        :3 This site requires you to prove you are 18+ using an anonymous credential. Your identity is never revealed.
       </p>
 
       {status === "unverified" && (

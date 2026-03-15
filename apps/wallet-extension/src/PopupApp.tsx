@@ -13,10 +13,27 @@ function domainToField(domain: string): bigint {
   return bytesToField(bytes.length > 0 ? new Uint8Array(bytes) : new Uint8Array([0]));
 }
 
-/** Circuit inputs need decimal strings; credential may store hex */
+/** Circuit inputs need decimal strings; credential may store hex or comma-separated bytes (from issuer/circomlibjs) */
 function toDecimalString(s: string): string {
-  if (s.startsWith("0x")) return BigInt(s).toString();
-  return s;
+  if (typeof s !== "string") return String(s);
+  const t = s.trim();
+  if (/^0x[0-9a-fA-F]+$/i.test(t)) return BigInt(t).toString();
+  if (/^\d+$/.test(t)) return t;
+  if (/^0x[\d,\s]+$/.test(t)) {
+    const bytes = t.slice(2).split(/[\s,]+/).map(Number).filter((n) => !Number.isNaN(n));
+    if (bytes.length > 0) {
+      const n = bytes.reduce((acc, b, i) => acc + BigInt(b) * (256n ** BigInt(i)), 0n);
+      return n.toString();
+    }
+  }
+  if (/^[\d,\s]+$/.test(t)) {
+    const bytes = t.split(/[\s,]+/).map(Number).filter((n) => !Number.isNaN(n));
+    if (bytes.length > 0) {
+      const n = bytes.reduce((acc, b, i) => acc + BigInt(b) * (256n ** BigInt(i)), 0n);
+      return n.toString();
+    }
+  }
+  throw new Error("Invalid number format");
 }
 
 export default function PopupApp() {
