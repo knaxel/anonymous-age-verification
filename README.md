@@ -18,6 +18,92 @@ A system that lets websites verify a user is **18+ and a unique human** without 
 
 See [docs/architecture.md](docs/architecture.md), [docs/threat-model.md](docs/threat-model.md), [docs/protocol.md](docs/protocol.md), and [docs/security-notes.md](docs/security-notes.md).
 
+---
+
+## Quick start: run the example
+
+Do this once to get everything built and running.
+
+### 1. Prerequisites
+
+- **Node.js 18+** — [nodejs.org](https://nodejs.org)
+- **Circom 2** — must be on your PATH. Install from [github.com/iden3/circom](https://github.com/iden3/circom). Check with:
+  ```bash
+  circom --version
+  ```
+
+### 2. One-time setup (from repo root)
+
+```bash
+# Install dependencies
+npm install
+
+# Build TypeScript packages (crypto, wallet-lib, verifier, issuer, apps)
+npm run build
+
+# Build ZK circuits (uses Circom 2)
+npm run build:circuits
+
+# Trusted setup for Groth16 (~2–5 min; creates proving key + verification key)
+npm run setup:circuits
+
+# Copy circuit artifacts into the wallet app so the browser can load WASM + zkey for proof generation
+npm run copy-artifacts -w apps/wallet-extension
+```
+
+If `setup:circuits` fails with "circuit too big for this power of tau", the script is already set to use power 15; just run it again (and remove any existing `packages/circuits/build/age_verification_final.zkey` if you had a bad run).
+
+### 3. Start the three services
+
+Use **three terminals** (or run issuer and verifier in the background).
+
+**Terminal 1 — Issuer (port 3000)**  
+Issues credentials to users.
+
+```bash
+npm run issuer
+```
+
+**Terminal 2 — Verifier (port 3001)**  
+Verifies proofs and stores nullifiers for the demo site.
+
+```bash
+npm run verifier
+```
+
+**Terminal 3 — Demo site (port 5173)**  
+The website that asks for age verification.
+
+```bash
+npm run demo
+```
+
+Leave all three running.
+
+### 4. Use the demo
+
+1. **Get a credential**
+   - In a **fourth terminal**, run: `npm run wallet`. That starts the wallet dev server on **http://localhost:5174/**.
+   - In your browser, open **http://localhost:5174/wallet.html**.
+   - Enter a password (e.g. `demo-password`) and click **“Get credential from issuer”**. The wallet calls the issuer at localhost:3000 and stores an encrypted credential (including the nullifier secret needed for proofs).
+
+2. **Verify age on the demo site**
+   - Open **http://localhost:5173/** (the demo site).
+   - Click **“Verify age”**. A popup opens to **http://localhost:5174/popup.html** with the requesting domain pre-filled.
+   - Enter your password and click **“Verify age”** in the popup. The wallet generates a ZK proof (using the WASM + zkey from `public/artifacts`), then sends the proof to the demo site. The demo site forwards it to the verifier; if valid, you see “Age verified.”
+
+3. **Ports in use**
+   - **Issuer (3000) / Verifier (3001):** If you get **EADDRINUSE**, another process has that port (e.g. a previous issuer/verifier). Stop it or use another port (`PORT=3002 npm run issuer`).
+   - **Demo (5173) / Wallet (5174):** Both Vite configs use `strictPort: true`, so the demo will only run on 5173 and the wallet on 5174. If one says "Port 5173 is in use", something else is using it—e.g. another Vite dev server or the other app. Stop the other process so that:
+     - **Demo** runs on **http://localhost:5173**
+     - **Wallet** runs on **http://localhost:5174**
+   - On Windows, find what’s using a port: `netstat -ano | findstr :5173` then `taskkill /PID <pid> /F` if needed.
+
+4. **What the verifier does**
+   - After a successful proof, the verifier stores the nullifier for that domain. Using the same credential on the same site again sends the same nullifier, so the verifier rejects it (one account per credential per site).
+
+---
+
 ## Project structure
 
 ```

@@ -1,34 +1,75 @@
-import React, { useState, useCallback } from "react";
-import type { Credential, IssuerPublicKey } from "@anonymous-age-verification/wallet-lib";
+import React, { useState, useCallback, useEffect } from "react";
+import type { Credential, IssuerPublicKey, ProofInputs } from "@anonymous-age-verification/wallet-lib";
+import { generateProof } from "@anonymous-age-verification/wallet-lib";
+import { decryptCredential, bytesToField } from "@anonymous-age-verification/crypto";
 
 const STORAGE_KEY = "age_verification_credential_enc";
 const ISSUER_KEY = "age_verification_issuer_pubkey";
+const MAX_REVOKED = 64;
+
+/** Decode domain string to a field element (circuit public input) */
+function domainToField(domain: string): bigint {
+  const bytes = new TextEncoder().encode(domain);
+  return bytesToField(bytes.length > 0 ? new Uint8Array(bytes) : new Uint8Array([0]));
+}
+
+/** Circuit inputs need decimal strings; credential may store hex */
+function toDecimalString(s: string): string {
+  if (s.startsWith("0x")) return BigInt(s).toString();
+  return s;
+}
 
 export default function PopupApp() {
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [message, setMessage] = useState("");
   const [domain, setDomain] = useState("");
 
-  const loadCredential = useCallback(async (password: string): Promise<Credential | null> => {
-    try {
-      const enc = localStorage.getItem(STORAGE_KEY);
-      if (!enc) {
-        setMessage("No credential stored. Get one from the issuer first.");
+  // Pre-fill domain from URL ?domain=...
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const d = params.get("domain");
+    if (d) setDomain(d);
+  }, []);
+
+  const loadCredentialAndSecret = useCallback(
+    async (password: string): Promise<{ credential: Credential; nullifierSecret: Uint8Array } | null> => {
+      try {
+        const enc = localStorage.getItem(STORAGE_KEY);
+        if (!enc) {
+          setMessage("No credential stored. Open the wallet page and get a credential first.");
+          setStatus("error");
+          return null;
+        }
+        const blob = await decryptCredential(
+          new Uint8Array(JSON.parse(enc) as number[]),
+          password
+        );
+        const parsed = JSON.parse(new TextDecoder().decode(blob)) as {
+          credential?: Credential;
+          nullifierSecret?: number[];
+        };
+        if (!parsed.credential) {
+          setMessage("Old credential format. Get a new credential from the wallet page.");
+          setStatus("error");
+          return null;
+        }
+        if (!parsed.nullifierSecret || parsed.nullifierSecret.length === 0) {
+          setMessage("Missing nullifier secret. Get a new credential from the wallet page.");
+          setStatus("error");
+          return null;
+        }
+        return {
+          credential: parsed.credential,
+          nullifierSecret: new Uint8Array(parsed.nullifierSecret),
+        };
+      } catch (e) {
+        setMessage("Wrong password or corrupted credential.");
         setStatus("error");
         return null;
       }
-      const { loadCredentialEncrypted } = await import("@anonymous-age-verification/wallet-lib");
-      const cred = await loadCredentialEncrypted(
-        new Uint8Array(JSON.parse(enc) as number[]),
-        password
-      );
-      return cred;
-    } catch (e) {
-      setMessage("Wrong password or corrupted credential.");
-      setStatus("error");
-      return null;
-    }
-  }, []);
+    },
+    []
+  );
 
   const handleVerify = async () => {
     setStatus("loading");
@@ -39,37 +80,62 @@ export default function PopupApp() {
       setStatus("error");
       return;
     }
-    const cred = await loadCredential(password);
-    if (!cred) return;
+    const loaded = await loadCredentialAndSecret(password);
+    if (!loaded) return;
 
-    const reqDomain = domain || (document.getElementById("domain") as HTMLInputElement)?.value || "demo.local";
+    const reqDomain = domain || (document.getElementById("domain") as HTMLInputElement)?.value?.trim() || "http://localhost:5173";
+    const issuerStr = localStorage.getItem(ISSUER_KEY);
+    if (!issuerStr) {
+      setMessage("No issuer public key. Get a credential from the wallet page first.");
+      setStatus("error");
+      return;
+    }
+
     try {
-      const issuerStr = localStorage.getItem(ISSUER_KEY);
-      if (!issuerStr) {
-        setMessage("No issuer public key. Get a credential from the issuer first.");
-        setStatus("error");
-        return;
-      }
-      // For proof generation we need WASM + zkey; in browser these can be loaded from a URL.
-      // Here we simulate: send a message to the opener (demo site) that the user approved.
-      const targetOrigin = reqDomain.startsWith("http") ? new URL(reqDomain).origin : `https://${reqDomain}`;
+      const issuer = JSON.parse(issuerStr) as IssuerPublicKey;
+      const { credential, nullifierSecret } = loaded;
+      const domainField = domainToField(reqDomain);
+
+      const inputs: ProofInputs = {
+        domain: domainField.toString(),
+        issuerAx: toDecimalString(issuer.ax),
+        issuerAy: toDecimalString(issuer.ay),
+        revokedLeaves: new Array(MAX_REVOKED).fill("0"),
+        pkX: toDecimalString(credential.pkX),
+        pkY: toDecimalString(credential.pkY),
+        revHandle: toDecimalString(credential.revocationHandle),
+        age: credential.age,
+        secretKey: bytesToField(nullifierSecret).toString(),
+        sigR8x: toDecimalString(credential.sigR8x),
+        sigR8y: toDecimalString(credential.sigR8y),
+        sigS: toDecimalString(credential.sigS),
+      };
+
+      const origin = window.location.origin;
+      const wasmUrl = `${origin}/artifacts/age_verification_main_js/age_verification_main.wasm`;
+      const zkeyUrl = `${origin}/artifacts/age_verification_final.zkey`;
+
+      const result = await generateProof(inputs, { wasmPath: wasmUrl, zkeyPath: zkeyUrl });
+
       if (window.opener) {
+        const targetOrigin = reqDomain.startsWith("http") ? new URL(reqDomain).origin : reqDomain;
         window.opener.postMessage(
           {
-            type: "age-verification-request",
-            domain: reqDomain,
-            credentialPresent: true,
-            message: "Proof generation requires circuit artifacts. Run the full stack (Node) to generate proofs.",
+            type: "age-verification-proof",
+            proof: result.proof,
+            nullifier: result.nullifier,
+            publicSignals: result.publicSignals,
           },
           targetOrigin
         );
-        setMessage("Request sent to site. For full proof, use the Node wallet-lib with built circuits.");
+        setMessage("Proof sent. You can close this window.");
+        setStatus("success");
       } else {
-        setMessage("Open this wallet from a site that requests age verification.");
+        setMessage("Opened standalone. Use \"Verify age\" on the demo site to open this as a popup.");
+        setStatus("error");
       }
-      setStatus("success");
     } catch (e) {
-      setMessage(String(e));
+      setMessage(e instanceof Error ? e.message : String(e));
       setStatus("error");
     }
   };
@@ -81,11 +147,11 @@ export default function PopupApp() {
         Prove you are 18+ without revealing identity.
       </p>
       <div style={{ marginBottom: 8 }}>
-        <label>Domain</label>
+        <label>Requesting site (domain)</label>
         <input
           id="domain"
           type="text"
-          placeholder="e.g. example.com"
+          placeholder="e.g. http://localhost:5173"
           value={domain}
           onChange={(e) => setDomain(e.target.value)}
           style={{ width: "100%", padding: 6, marginTop: 4 }}

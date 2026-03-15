@@ -4,9 +4,17 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Wallet - Age Verification</title>
+  <script>
+    window.__walletLoadError = function(msg) {
+      var root = document.getElementById("root");
+      if (root) root.innerHTML = "<h1>Age Verification Wallet</h1><pre style='color:#c00;white-space:pre-wrap'>" + msg + "</pre>";
+    };
+    window.addEventListener("error", function(e) { __walletLoadError(e.message + " at " + (e.filename || "") + ":" + (e.lineno || "")); });
+    window.addEventListener("unhandledrejection", function(e) { __walletLoadError("Unhandled error: " + (e.reason && (e.reason.message || String(e.reason))) || String(e)); });
+  </script>
 </head>
 <body>
-  <div id="root"></div>
+  <div id="root"><p>Loading…</p></div>
   <script type="module" src="/src/wallet.tsx"></script>
 </body>
 </html>

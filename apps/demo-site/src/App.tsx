@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from "react";
 
 const VERIFIER_URL = "http://localhost:3001";
+// Wallet runs on 5174; demo runs on 5173. Popup must open the wallet origin.
+const WALLET_ORIGIN = "http://localhost:5174";
 
 export default function App() {
   const [status, setStatus] = useState<"unverified" | "loading" | "verified" | "error">("unverified");
@@ -8,13 +10,17 @@ export default function App() {
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
-      if (event.data?.type === "age-verification-request" || event.data?.type === "age-verification-proof") {
+      if (event.origin !== WALLET_ORIGIN) return;
+      if (event.data?.type === "age-verification-proof") {
         if (event.data.proof && event.data.nullifier && event.data.publicSignals) {
           verifyProof(event.data);
         } else {
-          setMessage(event.data?.message || "Wallet responded. For full flow, use Node verifier + circuits.");
+          setMessage(event.data?.message || "Wallet did not return a proof.");
           setStatus("error");
         }
+      } else if (event.data?.type === "age-verification-request") {
+        setMessage(event.data?.message || "Complete verification in the wallet popup.");
+        setStatus("error");
       }
     };
     window.addEventListener("message", onMessage);
@@ -50,25 +56,15 @@ export default function App() {
 
   const handleVerifyClick = () => {
     setMessage("");
-    setStatus("loading");
-    const win = window.open(
-      "/wallet.html",
-      "age-wallet",
-      "width=400,height=500"
-    );
+    setStatus("unverified");
+    const popupUrl = `${WALLET_ORIGIN}/popup.html?domain=${encodeURIComponent(window.location.origin)}`;
+    const win = window.open(popupUrl, "age-wallet", "width=400,height=520");
     if (!win) {
-      setMessage("Popup blocked. Allow popups and try again.");
+      setMessage("Popup blocked. Allow popups for this site and try again.");
       setStatus("error");
       return;
     }
-    setTimeout(() => {
-      win.postMessage(
-        { type: "request-age-verification", domain: window.location.origin },
-        window.location.origin
-      );
-    }, 500);
-    setStatus("unverified");
-    setMessage("Complete verification in the wallet popup.");
+    setMessage("Enter your password in the wallet popup and click Verify age.");
   };
 
   return (

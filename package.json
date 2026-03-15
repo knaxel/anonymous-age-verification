@@ -10,6 +10,7 @@
     "build": "npm run build --workspaces --if-present",
     "build:circuits": "npm run build -w packages/circuits",
     "setup:circuits": "npm run setup -w packages/circuits",
+    "copy-artifacts": "npm run copy-artifacts -w apps/wallet-extension",
     "verifier": "npm run start -w packages/verifier",
     "issuer": "npm run start -w apps/issuer-service",
     "demo": "npm run dev -w apps/demo-site",

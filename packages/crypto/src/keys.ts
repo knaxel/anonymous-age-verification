@@ -1,16 +1,18 @@
 /**
  * Key generation and derivation for the age verification wallet.
- * Uses WebCrypto-style APIs (crypto.randomBytes / getRandomValues) for portability.
+ * Uses globalThis.crypto (Web Crypto) in browser to avoid Buffer/Node references.
  */
 import { poseidonHash } from "./poseidon";
+
+const webCrypto = typeof globalThis !== "undefined" ? globalThis.crypto : undefined;
 
 /**
  * Generate a random 32-byte secret key (for user keypair and nullifier derivation).
  */
 export function generateSecretKey(): Uint8Array {
   const key = new Uint8Array(32);
-  if (typeof crypto !== "undefined" && crypto.getRandomValues) {
-    crypto.getRandomValues(key);
+  if (webCrypto?.getRandomValues) {
+    webCrypto.getRandomValues(key);
   } else {
     const NodeCrypto = require("crypto");
     NodeCrypto.randomFillSync(key);
@@ -41,15 +43,15 @@ export async function deriveKeyFromPassword(
 ): Promise<Uint8Array> {
   const enc = new TextEncoder();
   const keyMaterial = await (async () => {
-    if (typeof crypto !== "undefined" && crypto.subtle && crypto.subtle.importKey) {
-      const key = await crypto.subtle.importKey(
+    if (webCrypto?.subtle?.importKey) {
+      const key = await webCrypto.subtle.importKey(
         "raw",
         enc.encode(password),
         "PBKDF2",
         false,
         ["deriveBits"]
       );
-      return crypto.subtle.deriveBits(
+      return webCrypto.subtle.deriveBits(
         {
           name: "PBKDF2",
           salt,
@@ -68,14 +70,14 @@ export async function deriveKeyFromPassword(
         100000,
         32,
         "sha256",
-        (err: Error | null, derived: Buffer) => {
+        (err: Error | null, derived: { buffer: ArrayBuffer }) => {
           if (err) reject(err);
-          else resolve(derived.buffer as ArrayBuffer);
+          else resolve(derived.buffer);
         }
       );
     });
   })();
-  return new Uint8Array(keyMaterial as ArrayBuffer);
+  return new Uint8Array(keyMaterial);
 }
 
 /**

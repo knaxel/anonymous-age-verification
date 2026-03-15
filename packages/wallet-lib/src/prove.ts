@@ -1,11 +1,10 @@
 /**
  * Generate Groth16 proof for age verification using snarkjs.
  * Uses the built WASM and zkey from packages/circuits.
+ * In browser, pass wasmPath/zkeyPath as URLs (same origin or CORS).
  */
 import * as snarkjs from "snarkjs";
 import type { ProofInputs, ProofResult } from "./types";
-import path from "path";
-import fs from "fs";
 
 const MAX_REVOKED = 64;
 
@@ -65,9 +64,10 @@ export async function generateProof(
 }
 
 /**
- * Resolve default artifact paths relative to circuits package.
+ * Resolve default artifact paths relative to circuits package (Node only).
  */
 export function defaultArtifactPaths(circuitsPackageDir: string): ProveOptions {
+  const path = require("path");
   const buildDir = path.join(circuitsPackageDir, "build");
   return {
     wasmPath: path.join(buildDir, "age_verification_main_js", "age_verification_main.wasm"),
@@ -76,13 +76,14 @@ export function defaultArtifactPaths(circuitsPackageDir: string): ProveOptions {
 }
 
 /**
- * Verify a proof (same as verifier backend; useful for tests).
+ * Verify a proof (Node only; verifier backend uses this).
  */
 export async function verifyProof(
   proof: object,
   publicSignals: string[],
   vkeyPath: string
 ): Promise<boolean> {
+  const fs = require("fs");
   const vkey = JSON.parse(fs.readFileSync(vkeyPath, "utf-8"));
   return snarkjs.groth16.verify(vkey, publicSignals, proof);
 }

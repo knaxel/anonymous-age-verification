@@ -1,10 +1,22 @@
 import React, { useState } from "react";
-import { saveCredentialEncrypted } from "@anonymous-age-verification/wallet-lib";
 import type { Credential } from "@anonymous-age-verification/wallet-lib";
 
 const STORAGE_KEY = "age_verification_credential_enc";
 const ISSUER_KEY = "age_verification_issuer_pubkey";
 const ISSUER_URL = "http://localhost:3000";
+
+/** Save credential + nullifier secret (for proof generation) encrypted with password */
+async function saveCredentialWithSecret(
+  credential: Credential,
+  nullifierSecret: Uint8Array,
+  password: string
+): Promise<Uint8Array> {
+  const { encryptCredential } = await import("@anonymous-age-verification/crypto");
+  const payload = new TextEncoder().encode(
+    JSON.stringify({ credential, nullifierSecret: Array.from(nullifierSecret) })
+  );
+  return encryptCredential(payload, password);
+}
 
 export default function WalletPage() {
   const [step, setStep] = useState<"intro" | "issuing" | "done" | "error">("intro");
@@ -19,7 +31,25 @@ export default function WalletPage() {
       const { buildEddsa } = await import("circomlibjs");
       const eddsa = await buildEddsa();
       const sk = generateSecretKey();
-      const [pkX, pkY] = eddsa.prv2pub(sk);
+      const [pkXRaw, pkYRaw] = eddsa.prv2pub(sk);
+      // circomlibjs/ffjavascript may return field elements, not bigints; normalize to bigint then hex
+      const toHex = (x: unknown): string => {
+        if (typeof x === "bigint") return "0x" + x.toString(16);
+        if (typeof x === "string" && /^0x[0-9a-fA-F]+$/.test(x)) return x;
+        if (eddsa.F && typeof (eddsa.F as { toObject?: (y: unknown) => bigint }).toObject === "function") {
+          const n = (eddsa.F as { toObject: (y: unknown) => bigint }).toObject(x);
+          return "0x" + n.toString(16);
+        }
+        if (x instanceof Uint8Array || Array.isArray(x)) {
+          const bytes = x instanceof Uint8Array ? x : new Uint8Array(x);
+          let hex = "0x";
+          for (let i = bytes.length - 1; i >= 0; i--) hex += bytes[i].toString(16).padStart(2, "0");
+          return hex;
+        }
+        return "0x" + BigInt(String(x)).toString(16);
+      };
+      const pkX = toHex(pkXRaw);
+      const pkY = toHex(pkYRaw);
       const revHandleSk = generateSecretKey();
       const revHandle = BigInt("0x" + Array.from(revHandleSk.slice(0, 31))
         .map((b) => b.toString(16).padStart(2, "0"))
@@ -30,8 +60,8 @@ export default function WalletPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          pkX: "0x" + pkX.toString(16),
-          pkY: "0x" + pkY.toString(16),
+          pkX,
+          pkY,
           revHandle: "0x" + revHandle.toString(16),
           age,
         }),
@@ -43,7 +73,7 @@ export default function WalletPage() {
       const data = await res.json();
       const cred: Credential = data.credential;
       const pwd = password || "demo-password";
-      const blob = await saveCredentialEncrypted(cred, pwd);
+      const blob = await saveCredentialWithSecret(cred, sk, pwd);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(blob)));
       localStorage.setItem(ISSUER_KEY, JSON.stringify(data.issuerPublicKey));
       setMessage("Credential saved. You can now verify your age on supported sites.");
