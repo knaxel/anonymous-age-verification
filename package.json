@@ -1,0 +1,21 @@
+{
+  "name": "anonymous-age-verification",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "build:circuits": "npm run build -w packages/circuits",
+    "setup:circuits": "npm run setup -w packages/circuits",
+    "verifier": "npm run start -w packages/verifier",
+    "issuer": "npm run start -w apps/issuer-service",
+    "demo": "npm run dev -w apps/demo-site",
+    "wallet": "npm run dev -w apps/wallet-extension"
+  },
+  "devDependencies": {
+    "typescript": "^5.3.0"
+  }
+}
